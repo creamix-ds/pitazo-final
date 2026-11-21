@@ -1306,7 +1306,7 @@
       if (t && partes[1] !== t.slug) history.replaceState(null, '', urlTorneo(t, partes.slice(2).join('/')));
       vistaTorneo(t, partes[2], partes[3]);
     }
-    else if (partes[0] === 'admin') { window.Admin.mostrar($main, partes.slice(1)); document.title = 'Panel de clubes | Pitazo Final'; window.scrollTo(0, 0); return; }
+    else if (partes[0] === 'admin') { abrirAdmin(partes.slice(1)); return; }
     else if (partes[0] === 'noticias') { vistaNoticias(); const a = document.querySelector('[data-nav="noticias"]'); if (a) a.setAttribute('aria-current', 'page'); }
     else if (partes[0] === 'ligas') { vistaLigas(); document.querySelector('[data-nav="ligas"]').setAttribute('aria-current', 'page'); }
     else if (partes[0] === 'mi-equipo') { vistaMiEquipo(); document.querySelector('[data-nav="mi-equipo"]').setAttribute('aria-current', 'page'); }
@@ -1370,6 +1370,29 @@
       } catch (e) { console.warn(e); window.LF.recargar(); }
     }
   };
+
+  // Panel de admin: admin.js se baja recién cuando alguien entra a #/admin, no en cada visita.
+  // OJO: si cambia la versión de admin.js, actualizar el ?v= de acá también.
+  let _adminProm = null;
+  function cargarAdmin() {
+    if (window.Admin) return Promise.resolve();
+    if (!_adminProm) _adminProm = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'js/admin.js?v=12'; s.async = true;
+      s.onload = () => res();
+      s.onerror = () => { _adminProm = null; rej(new Error('No se pudo cargar admin.js')); };
+      document.head.appendChild(s);
+    });
+    return _adminProm;
+  }
+  function abrirAdmin(partes) {
+    document.title = 'Panel de clubes | Pitazo Final';
+    window.scrollTo(0, 0);
+    if (window.Admin) { window.Admin.mostrar($main, partes); return; }
+    $main.innerHTML = '<p class="contenedor cargando">Cargando panel…</p>';
+    cargarAdmin().then(() => window.Admin.mostrar($main, partes))
+      .catch(() => { $main.innerHTML = '<p class="contenedor vacio">No se pudo cargar el panel. Revisá tu conexión y recargá la página.</p>'; });
+  }
 
   // Arranque: si el navegador tiene una copia de la última visita, la muestra al instante
   // y actualiza en segundo plano. Si no, espera los datos de la planilla.
