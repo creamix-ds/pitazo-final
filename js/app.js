@@ -635,7 +635,7 @@
     if (!club) return '';
     const img = urlSegura(club.escudo);
     const cls = `escudo${tam ? ' escudo--' + tam : ''}`;
-    if (img) return `<span class="${cls}"><img src="${esc(img)}" alt=""></span>`;
+    if (img) return `<span class="${cls}"><img src="${esc(img)}" alt="" loading="lazy" decoding="async"></span>`;
     return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 32 36"><path d="${ESCUDO_PATH}"/></svg><span>${esc(iniciales(club.nombre))}</span></span>`;
   }
   const forma = lista => `<span class="forma" aria-label="Últimos resultados: ${lista.map(x => ({ G: 'ganó', E: 'empató', P: 'perdió' }[x])).join(', ')}">${lista.map(x => `<i class="${x}">${x}</i>`).join('')}</span>`;
