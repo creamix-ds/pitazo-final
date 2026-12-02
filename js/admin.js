@@ -439,8 +439,7 @@
     $c.innerHTML = `<section class="panel">
       <div class="panel__cabeza"><h2>${esc(cfg.titulo)}</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${cfg.masivo ? `<button class="boton" type="button" id="btn-masivo">Pegar lista</button>` : ''}${cfg.puedeCrear === false ? '' : `<button class="boton boton--primario" type="button" id="btn-nuevo">${esc(cfg.nuevoTexto || 'Agregar')}</button>`}</div></div>
       ${cfg.filtros || ''}
-      ${items.length ? `<ul class="lista-admin">${items.map(it => { const r = cfg.resumen(it); return `<li><button type="button" class="fila-admin" data-id="${esc(it[cfg.clave || 'id'])}">
-        ${r.icono || ''}<span class="fila-admin__texto"><b>${esc(r.t)}</b>${r.s ? `<small>${r.s}</small>` : ''}</span>${r.der ? `<span class="fila-admin__der">${r.der}</span>` : ''}</button></li>`; }).join('')}</ul>`
+      ${items.length ? listaAdminHTML(cfg, items)
         : `<p class="vacio" style="padding:24px 16px">${esc(cfg.vacio || 'Todavía no hay datos cargados.')}</p>`}
     </section>${cfg.pie || ''}`;
     if (cfg.alMontar) cfg.alMontar($c);
@@ -449,6 +448,21 @@
     const bm = $c.querySelector('#btn-masivo');
     if (bm) bm.addEventListener('click', () => cargaMasiva(cfg));
     $c.querySelectorAll('.fila-admin').forEach(b => b.addEventListener('click', () => abrirFormTabla(cfg, items.find(x => String(x[cfg.clave || 'id']) === b.dataset.id))));
+    // Agrupado (cfg.grupo): cada grupo tiene su propio botón "+ Agregar" con sus valores por defecto.
+    $c.querySelectorAll('[data-nuevo-grupo]').forEach(b => b.addEventListener('click', () =>
+      abrirFormTabla(Object.assign({}, cfg, { porDefecto: () => Object.assign({}, cfg.porDefecto ? cfg.porDefecto() : {}, cfg.grupoNuevo ? cfg.grupoNuevo(b.dataset.nuevoGrupo) : {}) }), null)));
+  }
+  // Filas de la lista; si cfg.grupo existe, se separan por grupo con un título (ej.: torneos por liga).
+  function listaAdminHTML(cfg, items) {
+    const fila = it => { const r = cfg.resumen(it); return `<li><button type="button" class="fila-admin" data-id="${esc(it[cfg.clave || 'id'])}">
+        ${r.icono || ''}<span class="fila-admin__texto"><b>${esc(r.t)}</b>${r.s ? `<small>${r.s}</small>` : ''}</span>${r.der ? `<span class="fila-admin__der">${r.der}</span>` : ''}</button></li>`; };
+    if (!cfg.grupo) return `<ul class="lista-admin">${items.map(fila).join('')}</ul>`;
+    const grupos = new Map();
+    items.forEach(it => { const k = String(cfg.grupo(it) || ''); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(it); });
+    return [...grupos].map(([k, its]) => `<div class="grupo-admin">
+      <div class="grupo-admin__cabeza"><h3>${esc(cfg.grupoTitulo ? cfg.grupoTitulo(k) : k)} <small>${its.length}</small></h3>
+        <div class="grupo-admin__acciones">${cfg.grupoAcciones ? cfg.grupoAcciones(k, its) : ''}${cfg.grupoNuevo ? `<button class="boton" type="button" data-nuevo-grupo="${esc(k)}">+ ${esc(cfg.nuevoTexto || 'Agregar')}</button>` : ''}</div></div>
+      <ul class="lista-admin">${its.map(fila).join('')}</ul></div>`).join('');
   }
 
   // Carga masiva: pegar una lista (una línea por registro) y crear todo en tandas.
@@ -556,6 +570,7 @@
         });
         const b = cuerpo.querySelector('#btn-borrar');
         if (b) b.addEventListener('click', async () => {
+          if (cfg.alBorrar) { if (await cfg.alBorrar(item)) { cerrar(); vistaPanel(); } return; }
           if (!confirm(cfg.confirmarBorrar || '¿Seguro que querés borrarlo? No se puede deshacer.')) return;
           const r = await guardar([{ op: 'borrar', tabla: cfg.tabla, id: item[cfg.clave || 'id'] }], 'Borrado.');
           if (r) { cerrar(); vistaPanel(); }
@@ -602,7 +617,7 @@
   }
 
   // ---------- Resultados ----------
-  const filtro = { torneo: null, fecha: null, club: null, verInactivos: false, liga: null, ligaNoticias: null };
+  const filtro = { torneo: null, fecha: null, club: null, verInactivos: false, liga: null, ligaNoticias: null, ligaTorneos: '' };
   function torneoElegido() {
     const ops = opTorneos();
     if (!filtro.torneo || !ops.some(o => o[0] === filtro.torneo)) {
@@ -1303,13 +1318,36 @@
 
   // ---------- Dev: torneos, ligas, usuarios ----------
   function secTorneos($c) {
-    editorTabla($c, {
+    const ligas = misLigas();
+    if (filtro.ligaTorneos && !ligas.some(l => l.id === filtro.ligaTorneos)) filtro.ligaTorneos = '';
+    const lt = filtro.ligaTorneos || '';
+    const ordenLiga = id => { const i = ligas.findIndex(l => l.id === id); return i < 0 ? 999 : i; };
+    const numId = id => Number(String(id).replace(/\D/g, '')) || 0;
+    const tipoTxt = t => ({ llave: 'Playoffs', grupos: 'Zonas' })[t.tipo] || '';
+    editorTabla($c, configTorneos = {
       tabla: 'Torneos', titulo: 'Torneos', nuevoTexto: 'Agregar torneo',
-      items: () => T('torneos'),
-      resumen: t => { const n = ligasDeTorneo(t).length; return { t: `${t.nombre} ${t.temporada}`, s: [`ID ${t.id}`, t.categoria, n > 1 ? `Entre ${n} ligas` : (porId('ligas', t.liga_id) || {}).nombre, `${participantesDe(t).length} equipos`, t.estado].filter(Boolean).map(esc).join(', '), der: `${partidosDeTorneo(t)} partidos` }; },
-      porDefecto: () => ({ liga_id: (T('ligas')[0] || {}).id, temporada: String(new Date().getFullYear()), categoria: 'Primera' }),
-      extraForm: () => selectorParticipantes(),
-      alMontarForm: (form, t) => montarParticipantes(form, t),
+      filtros: `<div class="barra-filtros">${selectorEn($c, 'sel-liga-tor', 'Liga', [['', 'Todas (por liga)']].concat(ligas.map(l => [l.id, `${l.nombre} (${T('torneos').filter(t => t.liga_id === l.id).length})`])), lt, v => { filtro.ligaTorneos = v; vistaPanel(); })}</div>`,
+      items: () => T('torneos').filter(t => !lt || t.liga_id === lt)
+        .sort((a, b) => ordenLiga(a.liga_id) - ordenLiga(b.liga_id) || String(b.temporada).localeCompare(String(a.temporada)) || numId(a.id) - numId(b.id)),
+      // Grupos: liga + temporada ("L05|2026"). Con una liga filtrada, el título es solo el año.
+      grupo: t => `${t.liga_id}|${t.temporada || ''}`,
+      grupoTitulo: k => { const [lid, an] = k.split('|'); const anio = an || 'Sin temporada'; return lt ? 'Temporada ' + anio : `${(porId('ligas', lid) || {}).nombre || 'Sin liga'} · ${anio}`; },
+      grupoNuevo: k => { const [lid, an] = k.split('|'); return { liga_id: lid, temporada: an || String(new Date().getFullYear()) }; },
+      grupoAcciones: k => { const an = Number(k.split('|')[1]); return esDev() && an ? `<button class="boton" type="button" data-copiar-temp="${esc(k)}">Copiar a ${an + 1}</button>` : ''; },
+      alMontar: $x => $x.querySelectorAll('[data-copiar-temp]').forEach(b => b.addEventListener('click', () => { const [lid, an] = b.dataset.copiarTemp.split('|'); copiarTemporada(lid, an); })),
+      resumen: t => { const n = ligasDeTorneo(t).length; return { t: `${t.nombre} ${t.temporada}`, s: [`ID ${t.id}`, t.categoria, tipoTxt(t), n > 1 ? `Entre ${n} ligas` : '', `${participantesDe(t).length} equipos`, t.estado].filter(Boolean).map(esc).join(', '), der: `${partidosDeTorneo(t)} partidos` }; },
+      porDefecto: () => ({ liga_id: lt || (ligas[0] || {}).id, temporada: String(new Date().getFullYear()), categoria: 'Primera' }),
+      extraForm: t => (t && esDev() ? `<p style="margin:0 0 12px"><button class="boton" type="button" id="btn-duplicar">Duplicar torneo${Number(t.temporada) ? ' para ' + (Number(t.temporada) + 1) : ''}</button>
+        <small style="display:block;margin-top:4px;color:var(--tinta-2)">Abre un torneo nuevo con los mismos datos y equipos, sin partidos. Lo revisás antes de guardar.</small></p>` : '') + selectorParticipantes(),
+      alMontarForm: (form, t) => {
+        montarParticipantes(form, t);
+        const bd = form.querySelector('#btn-duplicar');
+        if (bd) bd.addEventListener('click', () => {
+          const copia = copiaDeTorneo(t, Number(t.temporada) ? Number(t.temporada) + 1 : t.temporada);
+          const cfgT = configTorneos;
+          abrirFormTabla(Object.assign({}, cfgT, { nuevoTexto: 'Duplicar torneo', porDefecto: () => copia, alMontarForm: f => montarParticipantes(f, copia) }), null);
+        });
+      },
       campos: () => [
         { k: 'liga_id', l: 'Liga organizadora', t: 'select', op: () => opLigas(false), req: 1, ayuda: 'Donde se guardan los partidos del torneo. Los equipos que juegan se eligen más abajo.' },
         { k: 'participantes', t: 'oculto' },
@@ -1323,8 +1361,81 @@
         { k: 'playoffs', l: 'Playoffs al terminar las zonas', t: 'select', op: [['', 'Sin playoffs'], ['1', 'Pasa el 1° de cada zona'], ['2', 'Pasan 1° y 2° de cada zona'], ['3', 'Pasan del 1° al 3° de cada zona'], ['4', 'Pasan del 1° al 4° de cada zona']], ancho: 'medio', ayuda: 'Los cruces se arman en el mismo torneo: 1° de una zona contra 2° de otra. Se cargan desde Fixture.' },
         { k: 'formato', l: 'Formato', t: 'area', filas: 3, ayuda: 'Se muestra debajo de la tabla de posiciones.' }
       ],
-      puedeBorrar: t => !partidosDeTorneo(t)
+      puedeBorrar: t => esDev() || !partidosDeTorneo(t),
+      borrarTexto: 'Borrar torneo',
+      alBorrar: borrarTorneo
     });
+  }
+  let configTorneos = null;
+  // Copia de un torneo para otra temporada: mismos datos y equipos, sin partidos ni estado.
+  // El año del nombre se actualiza ("Primera A 2026" -> "Primera A 2027").
+  // Siembras con clubes (CL..) son de la temporada vieja: se vacían; en playoffs también los participantes.
+  const CAMPOS_TORNEO = ['liga_id', 'nombre', 'temporada', 'categoria', 'tipo', 'formato', 'participantes', 'zonas', 'playoffs', 'clasifica'];
+  function copiaDeTorneo(t, anioNuevo) {
+    const c = {};
+    CAMPOS_TORNEO.forEach(k => { if (t[k] != null && t[k] !== '') c[k] = String(t[k]); });
+    const viejo = String(t.temporada || '');
+    c.temporada = String(anioNuevo || viejo);
+    if (viejo && c.temporada !== viejo) c.nombre = String(t.nombre).split(viejo).join(c.temporada);
+    const soloClubes = v => /\bCL\d+/i.test(v || '') && !/\bT\d+/i.test(v || '');
+    if (soloClubes(c.clasifica)) delete c.clasifica;
+    if (c.tipo === 'llave' && soloClubes(c.participantes)) delete c.participantes;
+    c.estado = '';
+    return c;
+  }
+  // Copia todos los torneos de una liga y temporada al año siguiente (sin partidos).
+  // Las referencias entre ellos (clasifica "T08:1-8") pasan a apuntar a las copias nuevas.
+  async function copiarTemporada(lid, anio) {
+    const nuevo = String(Number(anio) + 1);
+    const tors = T('torneos').filter(t => t.liga_id === lid && String(t.temporada) === String(anio))
+      .sort((a, b) => (Number(String(a.id).replace(/\D/g, '')) || 0) - (Number(String(b.id).replace(/\D/g, '')) || 0));
+    if (!tors.length) return;
+    const liga = (porId('ligas', lid) || {}).nombre || lid;
+    const copias = tors.map(t => copiaDeTorneo(t, nuevo));
+    const ya = T('torneos').filter(t => t.liga_id === lid && String(t.temporada) === nuevo).map(t => t.nombre);
+    let msg = `Se van a crear ${tors.length} torneos de ${liga} para ${nuevo}, sin partidos:\n\n` + copias.map(c => '• ' + c.nombre).join('\n')
+      + '\n\nSe copian formato, tipo y equipos. En playoffs se vacían los clasificados (se completan cuando se sepan).';
+    if (ya.length) msg += `\n\nOjo: ${liga} ya tiene ${ya.length} torneo(s) en ${nuevo}: ${ya.join(', ')}.`;
+    if (!confirm(msg)) return;
+    // Referencias a torneos copiados: se crean primero sin ellas y después se corrigen con los ids nuevos.
+    const viejos = new Set(tors.map(t => String(t.id).toUpperCase()));
+    const refsCopiadas = v => (String(v || '').match(/\bT\d+\b/gi) || []).some(x => viejos.has(x.toUpperCase()));
+    const pendientes = [];
+    const filas = copias.map((c, i) => { const f = Object.assign({}, c); if (refsCopiadas(f.clasifica)) { pendientes.push(i); delete f.clasifica; } return f; });
+    const ids = [];
+    for (let i = 0; i < filas.length; i += 40) {
+      const r = await guardar(filas.slice(i, i + 40).map(fila => ({ op: 'crear', tabla: 'Torneos', fila })), null);
+      if (!r) { aviso('Se cortó la copia por un error.' + (ids.length ? ' Se crearon ' + ids.length + ' torneos; revisalos antes de reintentar.' : '')); vistaPanel(); return; }
+      ids.push(...r);
+    }
+    const mapa = {}; tors.forEach((t, i) => { mapa[String(t.id).toUpperCase()] = ids[i]; });
+    const ediciones = pendientes.filter(i => ids[i]).map(i => ({ op: 'editar', tabla: 'Torneos', id: ids[i],
+      cambios: { clasifica: String(copias[i].clasifica).replace(/\bT\d+\b/gi, x => mapa[x.toUpperCase()] || x) } }));
+    if (ediciones.length && !(await guardar(ediciones, null))) { aviso('Torneos creados, pero no se pudieron ajustar los clasificados. Revisalos a mano.'); vistaPanel(); return; }
+    aviso(`Listo: ${ids.length} torneos de ${liga} creados para ${nuevo}.`);
+    filtro.ligaTorneos = lid;
+    vistaPanel();
+  }
+  // Borra un torneo; si tiene partidos, también sus partidos y goles (pide confirmación con el número).
+  async function borrarTorneo(t) {
+    try { await asegurar([t.liga_id]); } catch (e) { if (e.message !== '__sesion__') aviso(e.message); return false; }
+    const ps = T('partidos').filter(p => p.torneo_id === t.id);
+    const usan = T('torneos').filter(o => o.id !== t.id && new RegExp('\\b' + t.id + '\\b').test(String(o.clasifica || '')));
+    let msg = ps.length ? `¿Borrar el torneo "${t.nombre}" y sus ${ps.length} partidos (con sus goles)?` : `¿Borrar el torneo "${t.nombre}"?`;
+    if (usan.length) msg += `\n\nOjo: ${usan.map(o => o.nombre + ' (' + o.id + ')').join(', ')} toma clasificados de este torneo.`;
+    if (!confirm(msg + '\n\nNo se puede deshacer.')) return false;
+    const idsP = new Set(ps.map(p => String(p.id)));
+    const ops = [];
+    T('eventos').filter(e => idsP.has(String(e.partido_id))).forEach(e => ops.push({ op: 'borrar', tabla: 'Eventos', id: e.id }));
+    ps.forEach(p => ops.push({ op: 'borrar', tabla: 'Partidos', id: p.id }));
+    ops.push({ op: 'borrar', tabla: 'Torneos', id: t.id });
+    for (let i = 0; i < ops.length; i += 40) {
+      const ult = i + 40 >= ops.length;
+      const r = await guardar(ops.slice(i, i + 40), ult ? 'Torneo borrado.' : null);
+      if (r === null) { aviso('Se cortó el borrado por un error. Reintentá: lo que falta sigue ahí.'); vistaPanel(); return false; }
+    }
+    if (filtro.torneo === t.id) filtro.torneo = null;
+    return true;
   }
   // Partidos de un torneo: contados en la base si su liga no está cargada.
   const partidosDeTorneo = t => S.C[t.liga_id] ? T('partidos').filter(p => p.torneo_id === t.id).length : (Number(t._partidos) || 0);
