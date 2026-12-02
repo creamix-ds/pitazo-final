@@ -448,6 +448,22 @@
     const bm = $c.querySelector('#btn-masivo');
     if (bm) bm.addEventListener('click', () => cargaMasiva(cfg));
     $c.querySelectorAll('.fila-admin').forEach(b => b.addEventListener('click', () => abrirFormTabla(cfg, items.find(x => String(x[cfg.clave || 'id']) === b.dataset.id))));
+    // Plegar / desplegar cada grupo con la flechita (sin redibujar la lista).
+    $c.querySelectorAll('[data-plegar]').forEach(b => b.addEventListener('click', () => {
+      const abierto = b.getAttribute('aria-expanded') === 'true';
+      b.setAttribute('aria-expanded', String(!abierto));
+      const ul = document.getElementById(b.getAttribute('aria-controls'));
+      if (ul) ul.hidden = abierto;
+      b.closest('.grupo-admin').classList.toggle('grupo-admin--cerrado', abierto);
+      plegarGrupo(b.dataset.plegar, abierto);
+    }));
+    const todos = $c.querySelector('#btn-plegar-todo');
+    if (todos) todos.addEventListener('click', () => {
+      const botones = [...$c.querySelectorAll('[data-plegar]')];
+      const cerrar = botones.some(b => b.getAttribute('aria-expanded') === 'true');
+      botones.forEach(b => { if ((b.getAttribute('aria-expanded') === 'true') === cerrar) b.click(); });
+      todos.textContent = cerrar ? 'Desplegar todo' : 'Plegar todo';
+    });
     // Agrupado (cfg.grupo): cada grupo tiene su propio botón "+ Agregar" con sus valores por defecto.
     $c.querySelectorAll('[data-nuevo-grupo]').forEach(b => b.addEventListener('click', () =>
       abrirFormTabla(Object.assign({}, cfg, { porDefecto: () => Object.assign({}, cfg.porDefecto ? cfg.porDefecto() : {}, cfg.grupoNuevo ? cfg.grupoNuevo(b.dataset.nuevoGrupo) : {}) }), null)));
@@ -459,10 +475,28 @@
     if (!cfg.grupo) return `<ul class="lista-admin">${items.map(fila).join('')}</ul>`;
     const grupos = new Map();
     items.forEach(it => { const k = String(cfg.grupo(it) || ''); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(it); });
-    return [...grupos].map(([k, its]) => `<div class="grupo-admin">
-      <div class="grupo-admin__cabeza"><h3>${esc(cfg.grupoTitulo ? cfg.grupoTitulo(k) : k)} <small>${its.length}</small></h3>
+    return [...grupos].map(([k, its], i) => {
+      const clave = cfg.tabla + '|' + k, cerrado = gruposCerrados().has(clave), id = 'grupo-' + cfg.tabla + '-' + i;
+      return `<div class="grupo-admin${cerrado ? ' grupo-admin--cerrado' : ''}">
+      <div class="grupo-admin__cabeza">
+        <button type="button" class="grupo-admin__plegar" data-plegar="${esc(clave)}" aria-expanded="${!cerrado}" aria-controls="${id}">
+          <span class="grupo-admin__flecha" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="grupo-admin__titulo">${esc(cfg.grupoTitulo ? cfg.grupoTitulo(k) : k)} <small>${its.length}</small></span></button>
         <div class="grupo-admin__acciones">${cfg.grupoAcciones ? cfg.grupoAcciones(k, its) : ''}${cfg.grupoNuevo ? `<button class="boton" type="button" data-nuevo-grupo="${esc(k)}">+ ${esc(cfg.nuevoTexto || 'Agregar')}</button>` : ''}</div></div>
-      <ul class="lista-admin">${its.map(fila).join('')}</ul></div>`).join('');
+      <ul class="lista-admin" id="${id}"${cerrado ? ' hidden' : ''}>${its.map(fila).join('')}</ul></div>`;
+    }).join('');
+  }
+  // Grupos plegados del panel (ej. "Torneos|L05|2025"): se recuerdan en este navegador.
+  const CLAVE_PLEGADOS = 'lf_admin_plegados';
+  let _plegados = null;
+  function gruposCerrados() {
+    if (!_plegados) { try { _plegados = new Set(JSON.parse(localStorage.getItem(CLAVE_PLEGADOS) || '[]')); } catch (e) { _plegados = new Set(); } }
+    return _plegados;
+  }
+  function plegarGrupo(clave, cerrar) {
+    const set = gruposCerrados();
+    if (cerrar) set.add(clave); else set.delete(clave);
+    try { localStorage.setItem(CLAVE_PLEGADOS, JSON.stringify([...set])); } catch (e) {}
   }
 
   // Carga masiva: pegar una lista (una línea por registro) y crear todo en tandas.
@@ -1326,7 +1360,7 @@
     const tipoTxt = t => ({ llave: 'Playoffs', grupos: 'Zonas' })[t.tipo] || '';
     editorTabla($c, configTorneos = {
       tabla: 'Torneos', titulo: 'Torneos', nuevoTexto: 'Agregar torneo',
-      filtros: `<div class="barra-filtros">${selectorEn($c, 'sel-liga-tor', 'Liga', [['', 'Todas (por liga)']].concat(ligas.map(l => [l.id, `${l.nombre} (${T('torneos').filter(t => t.liga_id === l.id).length})`])), lt, v => { filtro.ligaTorneos = v; vistaPanel(); })}</div>`,
+      filtros: `<div class="barra-filtros"><button type="button" class="boton boton--chico" id="btn-plegar-todo">${T('torneos').filter(t => !lt || t.liga_id === lt).some(t => !gruposCerrados().has('Torneos|' + t.liga_id + '|' + (t.temporada || ''))) ? 'Plegar todo' : 'Desplegar todo'}</button>${selectorEn($c, 'sel-liga-tor', 'Liga', [['', 'Todas (por liga)']].concat(ligas.map(l => [l.id, `${l.nombre} (${T('torneos').filter(t => t.liga_id === l.id).length})`])), lt, v => { filtro.ligaTorneos = v; vistaPanel(); })}</div>`,
       items: () => T('torneos').filter(t => !lt || t.liga_id === lt)
         .sort((a, b) => ordenLiga(a.liga_id) - ordenLiga(b.liga_id) || String(b.temporada).localeCompare(String(a.temporada)) || numId(a.id) - numId(b.id)),
       // Grupos: liga + temporada ("L05|2026"). Con una liga filtrada, el título es solo el año.
