@@ -808,7 +808,7 @@
       favorita: fav.liga,
       resumenLiga: l => {
         const t = torneoActual(l.id);
-        const clubes = D.clubes.filter(c => c.liga_id === l.id).length;
+        const clubes = D.clubes.filter(c => c.liga_id === l.id && c.activo !== 'NO').length;
         const r = resumenDe(l.id);
         const lider = t && (parcial(l.id) ? (r && r.torneo === t.id ? r.lider : null) : posiciones(t.id)[0]);
         return `<dl class="mapa-ar__datos"><div><dt>Clubes</dt><dd>${clubes}</dd></div>${t ? `<div><dt>Torneo</dt><dd>${esc(t.nombre)}</dd></div>` : ''}${lider ? `<div><dt>Puntero</dt><dd>${esc(nombreEquipo(lider.id))}, ${lider.PTS} pts</dd></div>` : ''}</dl>`;
@@ -837,7 +837,7 @@
           <div class="banda__id">${escudo({ nombre: liga.nombre.replace(/^Liga (de Fútbol )?(de )?/, ''), escudo: liga.logo }, 'l')}
             <div><h1>${esc(liga.nombre)}</h1>
               <p>${t ? `${esc(t.nombre)}, ${esc(t.categoria)} ${esc(t.temporada)}` : 'Sin torneo cargado'}</p>
-              <div class="chips">${hayVivo ? '<span class="chip chip--vivo">Partidos en juego</span>' : ''}${t && t.estado ? `<span class="chip">${esc(t.estado)}</span>` : ''}<span class="chip">${D.clubes.filter(c => c.liga_id === lid).length} clubes</span></div>
+              <div class="chips">${hayVivo ? '<span class="chip chip--vivo">Partidos en juego</span>' : ''}${t && t.estado ? `<span class="chip">${esc(t.estado)}</span>` : ''}<span class="chip">${D.clubes.filter(c => c.liga_id === lid && c.activo !== 'NO').length} clubes</span></div>
             </div></div>
           <div class="acciones">
             <button class="boton boton--claro" id="btn-liga-fav" aria-pressed="${esFav}">${esFav ? 'Es tu liga' : 'Elegir como mi liga'}</button>
@@ -992,7 +992,7 @@
 
   function secClubes($s, liga, t) {
     const tabla = t ? posiciones(t.id) : [];
-    const c = D.clubes.filter(x => x.liga_id === liga.id).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    const c = D.clubes.filter(x => x.liga_id === liga.id && x.activo !== 'NO').sort((a, b) => a.nombre.localeCompare(b.nombre));
     $s.innerHTML = `<div class="clubes">${c.map(club => {
       const eq = D.equipos.find(e => e.club_id === club.id);
       const i = eq ? tabla.findIndex(r => r.id === eq.id) : -1;
@@ -1020,7 +1020,7 @@
       <div class="contenedor pagina">
         <div class="clubes" id="lista-ligas">${ligas.map(l => {
           const t = torneoActual(l.id);
-          const n = D.clubes.filter(c => c.liga_id === l.id).length;
+          const n = D.clubes.filter(c => c.liga_id === l.id && c.activo !== 'NO').length;
           return `<a class="club-ficha" href="${urlLiga(l)}" data-buscar="${esc(sinAcentos(l.nombre + ' ' + l.ciudad))}">${escudo({ nombre: l.nombre.replace(/^Liga (de Fútbol )?(de )?/, ''), escudo: l.logo }, 'm')}
             <span><h3>${esc(l.nombre)}${l.id === fav ? ' <small class="liga-fav">Tu liga</small>' : ''}</h3><p>${esc(l.ciudad)}. ${n} ${n === 1 ? 'club' : 'clubes'}${t ? '. ' + esc(t.nombre) : ''}</p></span></a>`;
         }).join('')}</div>
@@ -1378,7 +1378,7 @@
     if (window.Admin) return Promise.resolve();
     if (!_adminProm) _adminProm = new Promise((res, rej) => {
       const s = document.createElement('script');
-      s.src = 'js/admin.js?v=15'; s.async = true;
+      s.src = 'js/admin.js?v=16'; s.async = true;
       s.onload = () => res();
       s.onerror = () => { _adminProm = null; rej(new Error('No se pudo cargar admin.js')); };
       document.head.appendChild(s);

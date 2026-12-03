@@ -1160,7 +1160,7 @@
       { k: 'escudo', l: 'Escudo (link a la imagen)', t: 'url', ayuda: 'Una imagen cuadrada, idealmente PNG con fondo transparente.' },
       { k: 'web', l: 'Sitio web o red social', t: 'url', ph: 'https://' },
       { k: 'contacto', l: 'Contacto', ayuda: 'WhatsApp, email o link de Instagram.' }
-    ]);
+    ]).concat(dev ? [{ k: 'activo', l: 'Activo en la liga', t: 'select', op: [['SI', 'Sí'], ['NO', 'No, desactivado']], ancho: 'medio', ayuda: 'Desactivado deja de aparecer en la lista de clubes de la liga, pero conserva sus partidos, resultados y jugadores. Se puede volver a activar cuando quieras.' }] : []);
   }
   function categoriasHTML(club) {
     const eqs = T('equipos').filter(e => e.club_id === club.id);
@@ -1210,9 +1210,9 @@
     editorTabla($c, {
       tabla: 'Clubes', titulo: 'Clubes', nuevoTexto: 'Agregar club',
       filtros: `<div class="barra-filtros">${selectorEn($c, 'sel-liga-cl', 'Liga', [['', 'Todas']].concat(ligas.map(l => [l.id, l.nombre])), filtro.liga || '', v => { filtro.liga = v; vistaPanel(); })}</div>`,
-      items: () => T('clubes').filter(c => !filtro.liga || c.liga_id === filtro.liga).sort((a, b) => a.nombre.localeCompare(b.nombre)),
-      resumen: c => ({ t: c.nombre, s: [c.ciudad, (porId('ligas', c.liga_id) || {}).nombre].filter(Boolean).map(esc).join(', '), der: `${T('equipos').filter(e => e.club_id === c.id).length} cat.` }),
-      porDefecto: () => ({ liga_id: filtro.liga || (ligas[0] || {}).id }),
+      items: () => T('clubes').filter(c => !filtro.liga || c.liga_id === filtro.liga).sort((a, b) => (a.activo === 'NO') - (b.activo === 'NO') || a.nombre.localeCompare(b.nombre)),
+      resumen: c => ({ t: c.nombre, s: [c.ciudad, (porId('ligas', c.liga_id) || {}).nombre, c.activo === 'NO' ? 'Desactivado' : ''].filter(Boolean).map(esc).join(', '), der: c.activo === 'NO' ? '<span class="chip-estado chip-estado--prog">Desactivado</span>' : `${T('equipos').filter(e => e.club_id === c.id).length} cat.` }),
+      porDefecto: () => ({ liga_id: filtro.liga || (ligas[0] || {}).id, activo: 'SI' }),
       masivo: esDev() ? {
         unidad: 'club', unidadPlural: 'clubes', requerido: ['nombre'], tanda: 20,
         columnas: ['nombre', 'ciudad'],
@@ -1224,9 +1224,37 @@
       campos: () => camposClub(true),
       extraForm: c => c ? categoriasHTML(c) : '<p class="nota" style="margin:0 0 12px">Al guardar se crea su equipo de Primera.</p>',
       alMontarForm: (form, c) => { if (c) montarCategorias(form, c); },
-      puedeBorrar: c => !T('equipos').some(e => e.club_id === c.id),
-      confirmarBorrar: '¿Borrar este club?'
+      // Eliminar se lleva también sus categorías y su plantel, siempre que no haya jugado partidos.
+      // Si ya jugó, conviene desactivarlo: así no se pierden resultados ni tablas.
+      puedeBorrar: () => esDev(),
+      borrarTexto: 'Eliminar club',
+      alBorrar: borrarClub
     });
+  }
+  async function borrarClub(club) {
+    await asegurar([club.liga_id]);
+    const eqs = T('equipos').filter(e => e.club_id === club.id);
+    const eids = new Set(eqs.map(e => String(e.id)));
+    const jugo = T('partidos').filter(p => eids.has(String(p.local_id)) || eids.has(String(p.visitante_id)));
+    if (jugo.length) {
+      if (club.activo !== 'NO' && confirm(`${club.nombre} tiene ${jugo.length} ${jugo.length === 1 ? 'partido cargado' : 'partidos cargados'}: eliminarlo borraría resultados de las tablas.\n\n¿Lo desactivo? Deja de aparecer en la liga y conserva su historial.`)) {
+        return !!(await guardar([{ op: 'editar', tabla: 'Clubes', id: club.id, cambios: { activo: 'NO' } }], `${club.nombre} quedó desactivado.`));
+      }
+      if (club.activo === 'NO') aviso('Tiene partidos cargados: para eliminarlo primero borrá esos partidos. Desactivado ya no aparece en la liga.');
+      return false;
+    }
+    const jugs = T('jugadores').filter(j => eids.has(String(j.equipo_id)));
+    if (jugs.some(j => T('eventos').some(e => e.jugador_id === j.id))) { aviso('Hay goles o tarjetas de sus jugadores cargados. Desactivalo en lugar de eliminarlo.'); return false; }
+    const detalle = [eqs.length ? `${eqs.length} ${eqs.length === 1 ? 'categoría' : 'categorías'}` : '', jugs.length ? `${jugs.length} ${jugs.length === 1 ? 'jugador' : 'jugadores'}` : ''].filter(Boolean).join(' y ');
+    if (!confirm(`¿Eliminar ${club.nombre}?${detalle ? ' Se borran también ' + detalle + '.' : ''} No se puede deshacer.`)) return false;
+    const ops = jugs.map(j => ({ op: 'borrar', tabla: 'Jugadores', id: j.id }))
+      .concat(eqs.map(e => ({ op: 'borrar', tabla: 'Equipos', id: e.id })))
+      .concat([{ op: 'borrar', tabla: 'Clubes', id: club.id }]);
+    for (let i = 0; i < ops.length; i += 40) {
+      const fin = i + 40 >= ops.length;
+      if (!(await guardar(ops.slice(i, i + 40), fin ? `${club.nombre} eliminado.` : ''))) return false;
+    }
+    return true;
   }
 
   // ---------- Noticias ----------
