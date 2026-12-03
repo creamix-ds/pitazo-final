@@ -1222,13 +1222,31 @@
         fijos: form => { const liga = form.querySelector('#masivo-liga').value; if (!liga) throw new Error('Elegí una liga.'); return { liga_id: liga }; }
       } : null,
       campos: () => camposClub(true),
-      extraForm: c => c ? categoriasHTML(c) : '<p class="nota" style="margin:0 0 12px">Al guardar se crea su equipo de Primera.</p>',
-      alMontarForm: (form, c) => { if (c) montarCategorias(form, c); },
+      extraForm: c => c ? categoriasHTML(c) + botonActivoHTML(c) : '<p class="nota" style="margin:0 0 12px">Al guardar se crea su equipo de Primera.</p>',
+      alMontarForm: (form, c) => { if (c) { montarCategorias(form, c); montarBotonActivo(form, c); } },
       // Eliminar se lleva también sus categorías y su plantel, siempre que no haya jugado partidos.
       // Si ya jugó, conviene desactivarlo: así no se pierden resultados ni tablas.
       puedeBorrar: () => esDev(),
       borrarTexto: 'Eliminar club',
       alBorrar: borrarClub
+    });
+  }
+  // Botón a la vista para desactivar o volver a activar un club (además del campo del formulario).
+  function botonActivoHTML(club) {
+    if (!esDev()) return '';
+    const off = club.activo === 'NO';
+    return `<div class="categorias" style="margin-top:12px"><h3>${off ? 'Club desactivado' : 'Desactivar club'}</h3>
+      <p class="nota" style="margin:0 0 8px">${off ? 'No aparece en la lista de clubes de la liga. Sus partidos y resultados siguen cargados.' : 'Deja de aparecer en la lista de clubes de la liga. Conserva sus partidos, resultados y jugadores.'}</p>
+      <button type="button" class="boton" id="btn-activo" data-guardar>${off ? 'Volver a activar' : 'Desactivar club'}</button></div>`;
+  }
+  function montarBotonActivo(form, club) {
+    const b = form.querySelector('#btn-activo');
+    if (!b) return;
+    b.addEventListener('click', async () => {
+      const off = club.activo === 'NO';
+      if (!off && !confirm(`¿Desactivar ${club.nombre}? Deja de aparecer en la liga, pero no se borra nada.`)) return;
+      const r = await guardar([{ op: 'editar', tabla: 'Clubes', id: club.id, cambios: { activo: off ? 'SI' : 'NO' } }], off ? `${club.nombre} volvió a estar activo.` : `${club.nombre} quedó desactivado.`);
+      if (r) { cerrarCajon(); vistaPanel(); }
     });
   }
   async function borrarClub(club) {

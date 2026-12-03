@@ -1378,7 +1378,7 @@
     if (window.Admin) return Promise.resolve();
     if (!_adminProm) _adminProm = new Promise((res, rej) => {
       const s = document.createElement('script');
-      s.src = 'js/admin.js?v=16'; s.async = true;
+      s.src = 'js/admin.js?v=17'; s.async = true;
       s.onload = () => res();
       s.onerror = () => { _adminProm = null; rej(new Error('No se pudo cargar admin.js')); };
       document.head.appendChild(s);
